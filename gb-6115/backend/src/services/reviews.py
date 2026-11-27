@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 
 from src.constants.job_state import JobState
 from src.models.reviews import reviews
-from . import audit, runs
+from src.services import archive, audit, runs
 
 
 def get(db, run_id):
@@ -23,4 +23,8 @@ def sign(db, run_id, data, actor):
     except IntegrityError as exc:
         raise HTTPException(409, "该批次已经签核") from exc
     audit.record(db, "review", actor, "run", run_id)
-    return get(db, run_id)
+    review = get(db, run_id)
+    # Signing also archives the original scroll and keeps a verifiable backup.
+    archive.register(db, run_id, run, review, actor)
+    audit.record(db, "receipt_archive", actor, "run", run_id)
+    return review

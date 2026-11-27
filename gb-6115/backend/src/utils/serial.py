@@ -8,3 +8,7 @@ def canonical_json(value):
 
 def content_digest(value):
     return hashlib.sha256(canonical_json(value)).hexdigest()
+
+
+def bytes_digest(data):
+    return hashlib.sha256(data).hexdigest()

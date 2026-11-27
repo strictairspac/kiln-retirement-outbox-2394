@@ -19,6 +19,15 @@ PostgreSQL 事务外盒、租约确认代次、唯一键收据和故障后重领
 
 场景在单个 PostgreSQL 运行事务和隔离临时表中回放，多个逻辑步骤用保存点表示，不启动外部收件系统，也不模拟整个运行进程崩溃。幂等保证针对演练中的数据库收据键。
 
+## 证书回执的核验与补回
+
+复核员签署后，系统把该批次的证据快照归档为「归档原件」，同时在数据库中留存一份签发时备份；归档引用批次号与签发时的 SHA-256。每次下载前都会重新计算原件的 SHA-256 并与签发记录比对：
+
+- 校验通过才允许下载；校验失败立即暂停下载，并把损坏时的摘要、说明和时间记入收据，原签字记录仍可查阅。
+- 「补回原卷」可由资料操作员或业务复核员发起。备份的批次号与凭据内容摘要必须与签发记录一致才可补回，否则拒绝。
+- 补回期间原件标记为「补回中」，下载立即返回「原卷暂不可用」；worker 完成补回并再次校验后自动恢复下载。
+- 同一损坏件（按损坏时摘要区分）只保留一条修复记录。两人并发补回或重复重试都归并到这条记录，不会新增修复记录。
+
 ## 启动
 
 ```sh
@@ -41,7 +50,7 @@ docker compose up -d --build --wait
 | reviewer | 业务复核员 | 查看执行证据、签署单次复核、下载交接单 |
 | viewer | 只读观察员 | 查看资料、执行结果及审计，下载证据 |
 
-选用「ovens-retirement-1124.json」对应的演示资料，保存一份复演资料，再以默认参数 12 提交。worker 保存结果摘要、业务明细和 SHA-256。复核员登录后在「证书回执」签署。
+选用「ovens-retirement-1124.json」对应的演示资料，保存一份复演资料，再以默认参数 12 提交。worker 保存结果摘要、业务明细和 SHA-256。复核员登录后在「证书回执」签署，随后可核验、下载归档原件，或在校验失败时从档案备份补回。
 
 ## 开发说明
 
@@ -54,12 +63,12 @@ docker compose up -d --build --wait
 
 从 `backend/src/domain/scenario.py` 修改业务入口和演示口径，运行 `docker compose up -d --build --wait` 查看变更。数据库表结构在 `backend/src/models` 和 `backend/migrations`，输入模型在 `backend/src/schemas`。业务页和请求接口在 `frontend/src/pages`、`frontend/src/api`。资料、执行、复核三个工作流实体各有独立表和 API；场景输入及结果保留在所属资料和批次中。
 
-角色枚举在 `backend/src/constants/roles.py`、`frontend/src/constants/roles.js`，用于服务端访问控制、账号初始化、前端导航与签署。批次状态在 `backend/src/constants/job_state.py`、`frontend/src/constants/states.js`，用于队列、状态 API、状态标记与轮询。登记、提交、完成和签署事件写入审计表。
+角色枚举在 `backend/src/constants/roles.py`、`frontend/src/constants/roles.js`，用于服务端访问控制、账号初始化、前端导航与签署。批次状态在 `backend/src/constants/job_state.py`、`frontend/src/constants/states.js`，用于队列、状态 API、状态标记与轮询。收据状态在 `backend/src/constants/receipt_state.py`，归档原件与备份文件放在 `ARCHIVE_DIR`（默认 `/var/lib/workbench/archive`，随 `evidence` 命名卷持久化）。登记、提交、完成、签署、归档和补回事件写入审计表。
 
 `COMPOSE_PROJECT_NAME` 设置栈名，`FRONTEND_PORT`、`BACKEND_PORT`、`DB_PORT` 设置端口。通过 `DB_PASSWORD`、`JWT_SECRET`、`DEMO_PASSWORD` 配置本地凭据。设置 `SEED_DEMO=false` 可关闭演示数据载入，此时数据库初始没有演示账号。数据库密码调整后，已有数据卷需在数据库内同步修改用户密码。
 
 ## 验收范围
 
-领取时间与中断由场景重放。领取、签收与去重使用真实 PostgreSQL 事务与约束，收据留存在模拟档案表。 当前界面用 JSON 编辑业务资料，以 JSON 下载证据。过程和截图保存在批次的 [验收记录](../../test-artifacts/gb-6115/TESTING.md)。
+领取时间与中断由场景重放。领取、签收与去重使用真实 PostgreSQL 事务与约束，收据留存在模拟档案表。证书回执的核验、暂停下载、并发补回去重由真实数据库约束（`receipt_repairs` 的唯一键）和行锁保证，补回本身由 worker 完成。当前界面用 JSON 编辑业务资料，以 JSON 下载证据。过程和截图保存在批次的 [验收记录](../../test-artifacts/gb-6115/TESTING.md)。
 
 [MIT License](LICENSE)

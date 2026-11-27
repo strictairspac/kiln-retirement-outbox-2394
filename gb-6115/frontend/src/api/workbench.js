@@ -11,5 +11,9 @@ export const api = {
   review: id => request(`/runs/${id}/review`),
   submitReview: (id, data) => request(`/runs/${id}/review`, {method: "POST", data}),
   export: id => request(`/runs/${id}/export`, {raw: true}),
+  receipt: id => request(`/receipts/${id}`),
+  verifyReceipt: id => request(`/receipts/${id}/verify`, {method: "POST"}),
+  restoreReceipt: (id, data) => request(`/receipts/${id}/restore`, {method: "POST", data}),
+  downloadReceipt: id => request(`/receipts/${id}/download`, {raw: true}),
   audit: () => request("/audit", {signal: AbortSignal.timeout(5000)}),
 };
